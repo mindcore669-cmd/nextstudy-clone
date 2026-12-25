@@ -128,12 +128,38 @@ function buildUpstreamHeaders(request) {
   return h;
 }
 
+/**
+ * Transient upstream failures worth retrying:
+ *  - explicit relay rate-limit flag
+ *  - "currently unavailable" / rate-limited style messages
+ *  - og-stream provider diagnostics stuck in cooldown/timeout
+ *    (e.g. { streamNext: "not-found", official: "cooldown", ... } with
+ *    HTTP 404) — these free up as upstream indexes/frees streams.
+ */
+function isTransient(body) {
+  if (!body || typeof body !== "object") return false;
+  if (body.relayRateLimited) return true;
+  if (
+    body.success === false &&
+    /rate-limited|temporarily busy|currently unavailable|cooldown/i.test(body.message || "")
+  ) {
+    return true;
+  }
+  const dg = body.diagnostics;
+  if (dg && typeof dg === "object") {
+    return Object.values(dg).some((v) => /cooldown|timeout/i.test(String(v)));
+  }
+  return false;
+}
+
 async function forward(context, sub, url) {
   const { request } = context;
   const target = `${UPSTREAM}/api/${sub}${url.search}`;
   const isStream = STREAMING.has(sub);
   const isPost = request.method === "POST";
-  const maxTry = isStream ? 1 : RELAY_JSON.has(sub) ? 4 : 2;
+  // og-stream upstream calls can themselves take 10-20s; cap its attempts
+  // so a genuinely-unavailable stream fails gracefully instead of hanging.
+  const maxTry = isStream ? 1 : sub === "og-stream" ? 3 : RELAY_JSON.has(sub) ? 4 : 2;
   // Buffer POST bodies so retries can resend them (e.g. todays-schedule)
   let postBody = null;
   if (isPost) {
@@ -146,9 +172,10 @@ async function forward(context, sub, url) {
 
   let res = null;
   let lastErr = null;
+  const BACKOFF = [0, 2000, 5000, 9000, 12000];
 
   for (let attempt = 0; attempt < maxTry; attempt++) {
-    if (attempt > 0) await sleep(900 * attempt + Math.random() * 400);
+    if (attempt > 0) await sleep((BACKOFF[attempt] || 8000) + Math.random() * 500);
     try {
       res = await fetch(target, {
         method: isPost ? "POST" : request.method === "HEAD" ? "HEAD" : "GET",
@@ -162,14 +189,13 @@ async function forward(context, sub, url) {
       continue;
     }
 
-    // Peek at JSON relay responses to detect rate-limiting
-    if (!isStream && res.ok && (res.headers.get("content-type") || "").includes("json")) {
+    // Peek at JSON relay responses (including error statuses like the
+    // og-stream HTTP 404 "cooldown" payloads) to detect transient failures.
+    if (!isStream && RELAY_JSON.has(sub) && (res.headers.get("content-type") || "").includes("json")) {
       const clone = res.clone();
       try {
         const body = await clone.json();
-        if (body && (body.relayRateLimited || (body.success === false && /rate-limited|temporarily busy/i.test(body.message || "")))) {
-          if (attempt < maxTry - 1) continue; // retry with backoff
-        }
+        if (attempt < maxTry - 1 && isTransient(body)) continue; // retry with backoff
       } catch {
         /* not JSON after all — pass through */
       }

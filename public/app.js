@@ -91,7 +91,7 @@ async function apiJson(path, opts = {}) {
         cache: "no-store",
       });
       const data = await res.json().catch(() => null);
-      if (data && (data.relayRateLimited || (data.success === false && /rate-limited|temporarily busy/i.test(data.message || "")))) {
+      if (data && (data.relayRateLimited || (data.success === false && /rate-limited|temporarily busy|currently unavailable|cooldown/i.test(data.message || "")))) {
         lastErr = new Error(data.message || "Relay rate limited");
         await sleep(700 * (i + 1));
         continue;
@@ -1010,7 +1010,7 @@ async function pageWatch(params) {
       if (await playStream(o.videoUrl, detectType(o.videoUrl), null)) { loadSideList(); return; }
     }
 
-    showError(`${lastMsg} Tap Retry — streams are signed and refreshed on each attempt.`);
+    showError(`${lastMsg} Tap Retry — we also auto-retry for a while. New lectures can take a few minutes to become available at the source, then they play here automatically.`);
   }
 
   function showLoading() {
