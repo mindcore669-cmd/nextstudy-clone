@@ -273,6 +273,16 @@ s { color: var(--muted); }
   background: rgba(20,27,45,.95); border: 1px solid var(--border); color: var(--text);
   padding: 8px 14px; border-radius: 10px; font-size: 13px; z-index: 8; box-shadow: var(--shadow);
 }
+.play-overlay {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 9;
+  background: rgba(10, 14, 24, .78); color: #fff; border: 2px solid rgba(255, 255, 255, .9);
+  border-radius: 999px; padding: 15px 30px; font-size: 17px; font-weight: 800; cursor: pointer;
+  backdrop-filter: blur(3px); box-shadow: var(--shadow); transition: .15s; font-family: var(--font2);
+}
+.play-overlay:hover { background: var(--grad); border-color: transparent; transform: translate(-50%, -50%) scale(1.05); }
+.play-overlay.pill { top: auto; bottom: 62px; font-size: 13px; padding: 9px 18px; }
+.card-link { display: block; width: 100%; height: 100%; }
+.card-body h3 a:hover { color: var(--accent); }
 .side-card { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; position: sticky; top: 70px; }
 .side-head { padding: 13px 15px; border-bottom: 1px solid var(--border); font-family: var(--font2); font-weight: 700; font-size: 15px; display: flex; justify-content: space-between; align-items: center; }
 .side-list { max-height: calc(100vh - 210px); overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }

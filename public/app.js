@@ -127,7 +127,7 @@ function shell(view) {
     `<a data-link href="${href}" class="${path === match || (match === "/study/batches" && path.startsWith("/study/batches")) ? "active" : ""}">${label}</a>`;
   $("#app").innerHTML = `
     <header class="topbar"><div class="topbar-inner">
-      <a class="brand" data-link href="/"><img src="img/logo.jpg" alt="Next Study" onerror="this.style.display='none'"/><span>Next<b>Study</b></span></a>
+      <a class="brand" data-link href="/"><img src="/img/logo.jpg" alt="Next Study" onerror="this.style.display='none'"/><span>Next<b>Study</b></span></a>
       <nav class="nav">
         ${nav("/", "Home", "/")}
         ${nav("/study/batches", "Batches", "/study/batches")}
@@ -140,7 +140,7 @@ function shell(view) {
     <footer class="site">Next Study — lectures, notes &amp; practice quizzes. Content streams live from the course catalogue.</footer>`;
 }
 const loading = (msg = "Loading…") =>
-  `<div class="center-pad"><img src="img/logo.jpg" class="boot-logo" alt="" onerror="this.remove()"/><div class="spinner"></div><p>${esc(msg)}</p></div>`;
+  `<div class="center-pad"><img src="/img/logo.jpg" class="boot-logo" alt="" onerror="this.remove()"/><div class="spinner"></div><p>${esc(msg)}</p></div>`;
 const loadErr = (msg) =>
   `<div class="errbox">⚠ ${esc(msg || "Couldn't load this right now.")}
    <div style="margin-top:10px"><button class="btn sm" onclick="route()">↻ Retry</button>
@@ -162,22 +162,25 @@ let homeState = { page: 1, totalPages: 1, query: "" };
 
 function batchCard(b) {
   const id = b.batchId || b._id;
+  const href = `/study/batches/${encodeURIComponent(id)}`;
   const img = typeof b.batchImage === "string" ? b.batchImage : fileUrl(b.batchImage);
   const price = inr(b.batchPrice);
   const initials = esc((b.batchName || "?").split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase());
   return `<article class="card">
     <div class="card-img">
-      ${img ? `<img loading="lazy" src="${esc(img)}" alt="${esc(b.batchName)}" onerror="this.remove();this.nextElementSibling.style.display='grid'"/>` : ""}
-      <div class="fallback" ${img ? 'style="display:none"' : ""}>${initials}</div>
+      <a data-link href="${href}" class="card-link" aria-label="${esc(b.batchName || b.name || "Open batch")}">
+        ${img ? `<img loading="lazy" src="${esc(img)}" alt="${esc(b.batchName)}" onerror="var f=this.nextElementSibling; this.remove(); if(f) f.style.display='grid';"/>` : ""}
+        <div class="fallback" ${img ? 'style="display:none"' : ""}>${initials}</div>
+      </a>
       ${price ? `<span class="badge">Sale</span>` : `<span class="badge">Free</span>`}
       ${b.language ? `<span class="badge lang">${esc(b.language)}</span>` : ""}
     </div>
     <div class="card-body">
-      <h3>${esc(b.batchName || b.name)}</h3>
+      <h3><a data-link href="${href}">${esc(b.batchName || b.name)}</a></h3>
       ${b.byName ? `<p class="sub">${esc(b.byName)}</p>` : ""}
       <p class="dates">${b.startDate ? fmtDate(b.startDate) : ""}${b.endDate ? " → " + fmtDate(b.endDate) : ""}</p>
       <p class="price">${price ? `<span class="free">${price}</span>` : `<span class="free">FREE</span>`}</p>
-      <a class="btn block" data-link href="/study/batches/${encodeURIComponent(id)}">View Batch</a>
+      <a class="btn block" data-link href="${href}">View Batch</a>
     </div></article>`;
 }
 
@@ -185,7 +188,7 @@ async function pageHome() {
   const token = ++routeToken;
   shell(`
     <div class="carousel" id="carousel">
-      ${[1, 2, 3].map((n) => `<img src="img/slide${n}.jpg" alt="" class="${n === 1 ? "on" : ""}" data-i="${n - 1}"/>`).join("")}
+      ${[1, 2, 3].map((n) => `<img src="/img/slide${n}.jpg" alt="" class="${n === 1 ? "on" : ""}" data-i="${n - 1}"/>`).join("")}
       <button class="arrow prev" id="carPrev" aria-label="Previous">‹</button>
       <button class="arrow next" id="carNext" aria-label="Next">›</button>
       <div class="dots">${[1, 2, 3].map((n) => `<i data-i="${n - 1}" class="${n === 1 ? "on" : ""}"></i>`).join("")}</div>
@@ -735,6 +738,7 @@ async function pageWatch(params) {
         <div class="player-card">
           <div class="player-stage" id="stage">
             <div class="loading" id="stageLoading"><div class="spinner"></div><p>Preparing lecture stream…</p></div>
+            <button id="playOverlay" class="play-overlay" style="display:none" type="button">▶ Play lecture</button>
           </div>
           <div class="player-bar" id="playerBar" style="display:none">
             <select id="qualitySel" title="Quality"><option value="-1">Auto quality</option></select>
@@ -770,14 +774,39 @@ async function pageWatch(params) {
   video.controls = true;
   video.playsInline = true;
   video.preload = "auto";
-  video.crossOrigin = "anonymous";
+  // NOTE: no crossOrigin="anonymous" — streams are same-origin via our
+  // proxy, and CORS-mode poster fetches fail on static.pw.live images.
   video.poster = o.thumb && !/ytimg|\/vi\//.test(o.thumb) ? o.thumb : "";
   const bar = $("#playerBar");
   const qSel = $("#qualitySel");
   const sSel = $("#speedSel");
 
+  /* Big friendly play affordance: browsers block unmuted autoplay, so we
+     start muted and offer a one-tap "Tap for sound" / "Play lecture". This
+     also stops the confusing "click video = pause" native toggle. */
+  const overlay = $("#playOverlay");
+  const muteBtnEl = $("#muteBtn");
+  const syncMuteBtn = () => { if (muteBtnEl) muteBtnEl.textContent = video.muted ? "🔇 Muted" : "🔊 Sound"; };
+  video.addEventListener("volumechange", syncMuteBtn);
+  const showOverlay = (mode) => {
+    if (!overlay) return;
+    overlay.style.display = "";
+    overlay.classList.toggle("pill", mode === "pill");
+    overlay.textContent = mode === "pill" ? "🔊 Tap for sound" : "▶ Play lecture";
+  };
+  const hideOverlay = () => { if (overlay) overlay.style.display = "none"; };
+  if (overlay) overlay.onclick = () => {
+    video.muted = false;
+    hideOverlay();
+    const p = video.play && video.play();
+    if (p && p.catch) p.catch(() => showOverlay(video.paused ? "" : "pill"));
+  };
+  video.addEventListener("playing", () => { if (!video.muted) hideOverlay(); else showOverlay("pill"); });
+  video.addEventListener("pause", () => { if (video.readyState >= 2) showOverlay(""); });
+
   const showError = (msg) => {
     if (token !== routeToken) return;
+    hideOverlay();
     $("#stageLoading")?.remove();
     stage.querySelectorAll(".err").forEach((e) => e.remove());
     const d = document.createElement("div");
@@ -799,6 +828,7 @@ async function pageWatch(params) {
   async function playStream(url, type, clearKeys) {
     // returns true if playback started-ish
     setStageVideo();
+    hideOverlay();
     $("#stageLoading")?.remove();
     bar.style.display = "";
     const info = $("#streamInfo");
@@ -832,7 +862,11 @@ async function pageWatch(params) {
 
     const tryPlay = () => {
       const p = video.play && video.play();
-      if (p && p.catch) p.catch(() => { video.muted = true; video.play && video.play().catch(() => {}); });
+      if (p && p.catch) p.catch(() => {
+        video.muted = true; syncMuteBtn();
+        const p2 = video.play && video.play();
+        if (p2 && p2.catch) p2.catch(() => showOverlay(""));
+      });
     };
     video.addEventListener("playing", () => loadingEl.remove(), { once: true });
     video.addEventListener("canplay", () => loadingEl.remove(), { once: true });
@@ -843,7 +877,7 @@ async function pageWatch(params) {
           video.src = url;
           tryPlay();
         } else {
-          await loadVendor("vendor/hls.min.js", () => window.Hls);
+          await loadVendor("/vendor/hls.min.js", () => window.Hls);
           if (token !== routeToken) return false;
           const hls = new Hls({
             enableWorker: true,
@@ -865,7 +899,7 @@ async function pageWatch(params) {
           tryPlay();
         }
       } else if (type === "dash") {
-        await loadVendor("vendor/dash.all.min.js", () => window.dashjs);
+        await loadVendor("/vendor/dash.all.min.js", () => window.dashjs);
         if (token !== routeToken) return false;
         const player = window.dashjs.MediaPlayer().create();
         playerCleanup = () => { try { player.destroy(); } catch {} };
@@ -899,6 +933,7 @@ async function pageWatch(params) {
 
   async function playYouTube(ytId) {
     stage.querySelectorAll("video,iframe,.err,.loading").forEach((e) => e.remove());
+    hideOverlay();
     bar.style.display = "";
     const iframe = document.createElement("iframe");
     iframe.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytId)}?rel=0&modestbranding=1&playsinline=1`;
