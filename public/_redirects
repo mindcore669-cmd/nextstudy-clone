@@ -1,0 +1,4 @@
+# SPA routing is handled by functions/[[catchall]].js —
+# it serves index.html at the original URL for app routes
+# (/study/*, /watch, /notes, /quiz, /contact, /mybatches),
+# avoiding Pages' pretty-URL redirect to "/".
